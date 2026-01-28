@@ -53,7 +53,16 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     if (!canvasRef.value) return
 
     const canvas = canvasRef.value
-    ctx.value = canvas.getContext('2d')
+    ctx.value = canvas.getContext('2d', {
+      alpha: false,
+      desynchronized: true
+    })
+
+    if (ctx.value) {
+      // Enable smoothing for better line quality
+      ctx.value.imageSmoothingEnabled = true
+      ctx.value.imageSmoothingQuality = 'high'
+    }
 
     // Set canvas size to window size
     resizeCanvas()
@@ -127,6 +136,10 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
 
       canvas.width = container.clientWidth
       canvas.height = container.clientHeight
+
+      // Re-enable smoothing after resize
+      ctx.value.imageSmoothingEnabled = true
+      ctx.value.imageSmoothingQuality = 'high'
 
       clearCanvasBackground()
 
@@ -296,6 +309,21 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
       color: strokeColor.value
     }
 
+    // Set rendering quality
+    ctx.value.imageSmoothingEnabled = true
+    ctx.value.imageSmoothingQuality = 'high'
+    ctx.value.lineWidth = lineWidth.value
+    ctx.value.lineCap = 'round'
+    ctx.value.lineJoin = 'round'
+
+    if (currentTool.value === 'pen') {
+      ctx.value.globalCompositeOperation = 'source-over'
+      ctx.value.strokeStyle = strokeColor.value
+    } else {
+      ctx.value.globalCompositeOperation = 'destination-out'
+      ctx.value.lineWidth = lineWidth.value * 3
+    }
+
     ctx.value.beginPath()
     ctx.value.moveTo(x, y)
   }
@@ -308,6 +336,10 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     const y = e.clientY - rect.top
 
     currentPath.value.points.push({ x, y })
+
+    // Ensure smooth rendering
+    ctx.value.imageSmoothingEnabled = true
+    ctx.value.imageSmoothingQuality = 'high'
 
     ctx.value.lineWidth = lineWidth.value
     ctx.value.lineCap = 'round'
