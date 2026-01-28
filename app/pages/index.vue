@@ -14,12 +14,16 @@ const {
   lineWidth,
   penColor,
   canvasBackgroundColor,
+  canUndo,
+  canRedo,
   startDrawing,
   draw,
   stopDrawing,
   clearCanvas,
   setTool,
-  setPenSize
+  setPenSize,
+  undo,
+  redo
 } = useWhiteboard(canvasRef)
 </script>
 
@@ -29,9 +33,13 @@ const {
     <FloatingToolbar
       :current-tool="currentTool"
       :current-size="lineWidth"
+      :can-undo="canUndo"
+      :can-redo="canRedo"
       @set-tool="setTool"
       @set-pen-size="setPenSize"
       @clear="clearCanvas"
+      @undo="undo"
+      @redo="redo"
     />
 
     <!-- Color Picker -->

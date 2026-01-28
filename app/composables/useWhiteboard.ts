@@ -21,6 +21,14 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
   // Store canvas image data to preserve drawings
   const savedImageData = ref<ImageData | null>(null)
 
+  // History management for undo/redo
+  const history = ref<ImageData[]>([])
+  const historyIndex = ref(-1)
+  const maxHistorySize = 50
+
+  const canUndo = computed(() => historyIndex.value > 0)
+  const canRedo = computed(() => historyIndex.value < history.value.length - 1)
+
   // Color based on theme
   const canvasBackgroundColor = computed(() => {
     return colorMode.value === 'dark' ? '#000000' : '#ffffff'
@@ -53,6 +61,53 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
 
     // Set initial background
     clearCanvasBackground()
+
+    // Save initial state to history
+    saveToHistory()
+
+    onUnmounted(() => {
+      window.removeEventListener('resize', resizeCanvas)
+    })
+  })
+
+  // Keyboard shortcuts for undo/redo
+  defineShortcuts({
+    meta_z: {
+      usingInput: true,
+      handler: () => {
+        undo()
+      }
+    },
+    ctrl_z: {
+      usingInput: true,
+      handler: () => {
+        undo()
+      }
+    },
+    meta_shift_z: {
+      usingInput: true,
+      handler: () => {
+        redo()
+      }
+    },
+    ctrl_shift_z: {
+      usingInput: true,
+      handler: () => {
+        redo()
+      }
+    },
+    meta_y: {
+      usingInput: true,
+      handler: () => {
+        redo()
+      }
+    },
+    ctrl_y: {
+      usingInput: true,
+      handler: () => {
+        redo()
+      }
+    }
   })
 
   // Watch for color mode changes and redraw with inverted colors
@@ -92,12 +147,66 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
   const saveCanvasState = () => {
     if (!ctx.value || !canvasRef.value) return
 
-    savedImageData.value = ctx.value.getImageData(
+    const imageData = ctx.value.getImageData(
       0,
       0,
       canvasRef.value.width,
       canvasRef.value.height
     )
+
+    savedImageData.value = imageData
+  }
+
+  const saveToHistory = () => {
+    if (!ctx.value || !canvasRef.value) return
+
+    const imageData = ctx.value.getImageData(
+      0,
+      0,
+      canvasRef.value.width,
+      canvasRef.value.height
+    )
+
+    // Remove any redo history when new action is performed
+    if (historyIndex.value < history.value.length - 1) {
+      history.value = history.value.slice(0, historyIndex.value + 1)
+    }
+
+    // Add new state to history
+    history.value.push(imageData)
+
+    // Limit history size
+    if (history.value.length > maxHistorySize) {
+      history.value.shift()
+    } else {
+      historyIndex.value++
+    }
+
+    saveCanvasState()
+  }
+
+  const undo = () => {
+    if (!canUndo.value || !ctx.value || !canvasRef.value) return
+
+    historyIndex.value--
+
+    const imageData = history.value[historyIndex.value]
+    if (imageData) {
+      ctx.value.putImageData(imageData, 0, 0)
+      saveCanvasState()
+    }
+  }
+
+  const redo = () => {
+    if (!canRedo.value || !ctx.value || !canvasRef.value) return
+
+    historyIndex.value++
+
+    const imageData = history.value[historyIndex.value]
+    if (imageData) {
+      ctx.value.putImageData(imageData, 0, 0)
+      saveCanvasState()
+    }
   }
 
   const invertCanvasColors = () => {
@@ -220,8 +329,8 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     if (currentPath.value && currentPath.value.points.length > 0) {
       drawingPaths.value.push(currentPath.value)
       currentPath.value = null
-      // Save canvas state after drawing
-      saveCanvasState()
+      // Save to history after drawing
+      saveToHistory()
     }
     isDrawing.value = false
   }
@@ -230,6 +339,8 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     drawingPaths.value = []
     savedImageData.value = null
     clearCanvasBackground()
+    // Save clear action to history
+    saveToHistory()
   }
 
   const setTool = (tool: 'pen' | 'eraser') => {
@@ -252,6 +363,8 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     penColor,
     isDark,
     canvasBackgroundColor,
+    canUndo,
+    canRedo,
 
     // Methods
     startDrawing,
@@ -260,6 +373,8 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     clearCanvas,
     setTool,
     toggleColorMode,
-    setPenSize
+    setPenSize,
+    undo,
+    redo
   }
 }

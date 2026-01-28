@@ -2,12 +2,16 @@
 interface Props {
   currentTool: 'pen' | 'eraser'
   currentSize: number
+  canUndo: boolean
+  canRedo: boolean
 }
 
 interface Emits {
   (e: 'setTool', tool: 'pen' | 'eraser'): void
   (e: 'setPenSize', size: number): void
   (e: 'clear'): void
+  (e: 'undo'): void
+  (e: 'redo'): void
 }
 
 defineProps<Props>()
@@ -59,6 +63,30 @@ const penSizes = [
         :size="size.size"
         :title="size.label"
         @click="emit('setPenSize', size.value)"
+      />
+    </div>
+
+    <!-- Undo/Redo Buttons -->
+    <div
+      class="flex items-center gap-1 pr-2 border-r border-gray-200 dark:border-gray-700"
+    >
+      <UButton
+        icon="i-lucide-undo"
+        variant="ghost"
+        color="neutral"
+        size="md"
+        title="Undo (Ctrl+Z)"
+        :disabled="!canUndo"
+        @click="emit('undo')"
+      />
+      <UButton
+        icon="i-lucide-redo"
+        variant="ghost"
+        color="neutral"
+        size="md"
+        title="Redo (Ctrl+Y)"
+        :disabled="!canRedo"
+        @click="emit('redo')"
       />
     </div>
 
