@@ -10,9 +10,18 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
 
   const ctx = ref<CanvasRenderingContext2D | null>(null)
   const isDrawing = ref(false)
+  const isPanning = ref(false)
   const currentTool = ref<'pen' | 'eraser'>('pen')
   const lineWidth = ref(4)
   const penColor = ref('#000000')
+
+  // Zoom and pan state
+  const scale = ref(1)
+  const offsetX = ref(0)
+  const offsetY = ref(0)
+  const minScale = 0.1
+  const maxScale = 10
+  const lastPanPoint = ref<{ x: number, y: number } | null>(null)
 
   // Store all drawing paths
   const drawingPaths = ref<DrawingPath[]>([])
@@ -28,6 +37,7 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
 
   const canUndo = computed(() => historyIndex.value > 0)
   const canRedo = computed(() => historyIndex.value < history.value.length - 1)
+  const zoomPercentage = computed(() => Math.round(scale.value * 100))
 
   // Color based on theme
   const canvasBackgroundColor = computed(() => {
@@ -147,6 +157,27 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
       if (oldImageData) {
         ctx.value.putImageData(oldImageData, 0, 0)
       }
+
+      // Reapply transform
+      applyTransform()
+    }
+  }
+
+  const applyTransform = () => {
+    if (!ctx.value) return
+
+    // Reset transform
+    ctx.value.setTransform(1, 0, 0, 1, 0, 0)
+
+    // Apply zoom and pan
+    ctx.value.translate(offsetX.value, offsetY.value)
+    ctx.value.scale(scale.value, scale.value)
+  }
+
+  const screenToCanvas = (screenX: number, screenY: number) => {
+    return {
+      x: (screenX - offsetX.value) / scale.value,
+      y: (screenY - offsetY.value) / scale.value
     }
   }
 
@@ -286,21 +317,151 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     // Save current state before redrawing
     const tempImageData = savedImageData.value
 
+    // Reset transform for background
+    ctx.value.setTransform(1, 0, 0, 1, 0, 0)
     clearCanvasBackground()
 
     if (tempImageData) {
       ctx.value.putImageData(tempImageData, 0, 0)
       invertCanvasColors()
     }
+
+    // Reapply transform for drawing
+    applyTransform()
   }
 
-  const startDrawing = (e: MouseEvent) => {
+  const handleWheel = (e: WheelEvent) => {
+    if (!canvasRef.value) return
+
+    e.preventDefault()
+
+    const rect = canvasRef.value.getBoundingClientRect()
+    const mouseX = e.clientX - rect.left
+    const mouseY = e.clientY - rect.top
+
+    // Get mouse position in canvas coordinates before zoom
+    const beforeZoom = screenToCanvas(mouseX, mouseY)
+
+    // Calculate new scale
+    const zoomIntensity = 0.1
+    const delta = e.deltaY > 0 ? -zoomIntensity : zoomIntensity
+    const newScale = Math.max(minScale, Math.min(maxScale, scale.value * (1 + delta)))
+
+    // Update scale
+    scale.value = newScale
+
+    // Get mouse position in canvas coordinates after zoom
+    const afterZoom = screenToCanvas(mouseX, mouseY)
+
+    // Adjust offset to zoom towards mouse position
+    offsetX.value += (afterZoom.x - beforeZoom.x) * scale.value
+    offsetY.value += (afterZoom.y - beforeZoom.y) * scale.value
+
+    redrawCanvas()
+  }
+
+  const zoomIn = () => {
+    if (!canvasRef.value) return
+
+    const centerX = canvasRef.value.width / 2
+    const centerY = canvasRef.value.height / 2
+
+    const beforeZoom = screenToCanvas(centerX, centerY)
+    scale.value = Math.min(maxScale, scale.value * 1.2)
+    const afterZoom = screenToCanvas(centerX, centerY)
+
+    offsetX.value += (afterZoom.x - beforeZoom.x) * scale.value
+    offsetY.value += (afterZoom.y - beforeZoom.y) * scale.value
+
+    redrawCanvas()
+  }
+
+  const zoomOut = () => {
+    if (!canvasRef.value) return
+
+    const centerX = canvasRef.value.width / 2
+    const centerY = canvasRef.value.height / 2
+
+    const beforeZoom = screenToCanvas(centerX, centerY)
+    scale.value = Math.max(minScale, scale.value / 1.2)
+    const afterZoom = screenToCanvas(centerX, centerY)
+
+    offsetX.value += (afterZoom.x - beforeZoom.x) * scale.value
+    offsetY.value += (afterZoom.y - beforeZoom.y) * scale.value
+
+    redrawCanvas()
+  }
+
+  const resetZoom = () => {
+    scale.value = 1
+    offsetX.value = 0
+    offsetY.value = 0
+    redrawCanvas()
+  }
+
+  const handleMouseDown = (e: MouseEvent) => {
+    if (!canvasRef.value) return
+
+    const rect = canvasRef.value.getBoundingClientRect()
+    const screenX = e.clientX - rect.left
+    const screenY = e.clientY - rect.top
+
+    // Middle mouse button or space+left button for panning
+    if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      e.preventDefault()
+      isPanning.value = true
+      lastPanPoint.value = { x: e.clientX, y: e.clientY }
+      return
+    }
+
+    // Left button for drawing
+    if (e.button === 0 && !e.shiftKey) {
+      startDrawing(screenX, screenY)
+    }
+  }
+
+  const handleMouseMove = (e: MouseEvent) => {
+    if (!canvasRef.value) return
+
+    if (isPanning.value && lastPanPoint.value) {
+      const dx = e.clientX - lastPanPoint.value.x
+      const dy = e.clientY - lastPanPoint.value.y
+
+      offsetX.value += dx
+      offsetY.value += dy
+
+      lastPanPoint.value = { x: e.clientX, y: e.clientY }
+
+      redrawCanvas()
+      return
+    }
+
+    if (isDrawing.value) {
+      const rect = canvasRef.value.getBoundingClientRect()
+      const screenX = e.clientX - rect.left
+      const screenY = e.clientY - rect.top
+      draw(screenX, screenY)
+    }
+  }
+
+  const handleMouseUp = () => {
+    if (isPanning.value) {
+      isPanning.value = false
+      lastPanPoint.value = null
+      return
+    }
+
+    if (isDrawing.value) {
+      stopDrawing()
+    }
+  }
+
+  const startDrawing = (screenX: number, screenY: number) => {
     if (!ctx.value || !canvasRef.value) return
 
+    const { x, y } = screenToCanvas(screenX, screenY)
+
     isDrawing.value = true
-    const rect = canvasRef.value.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
 
     currentPath.value = {
       points: [{ x, y }],
@@ -328,12 +489,10 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     ctx.value.moveTo(x, y)
   }
 
-  const draw = (e: MouseEvent) => {
+  const draw = (screenX: number, screenY: number) => {
     if (!isDrawing.value || !ctx.value || !canvasRef.value || !currentPath.value) return
 
-    const rect = canvasRef.value.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    const { x, y } = screenToCanvas(screenX, screenY)
 
     currentPath.value.points.push({ x, y })
 
@@ -397,16 +556,22 @@ export function useWhiteboard(canvasRef: Ref<HTMLCanvasElement | null>) {
     canvasBackgroundColor,
     canUndo,
     canRedo,
+    scale,
+    zoomPercentage,
 
     // Methods
-    startDrawing,
-    draw,
-    stopDrawing,
+    handleMouseDown,
+    handleMouseMove,
+    handleMouseUp,
+    handleWheel,
     clearCanvas,
     setTool,
     toggleColorMode,
     setPenSize,
     undo,
-    redo
+    redo,
+    zoomIn,
+    zoomOut,
+    resetZoom
   }
 }

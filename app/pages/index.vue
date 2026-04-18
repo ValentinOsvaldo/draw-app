@@ -16,15 +16,44 @@ const {
   canvasBackgroundColor,
   canUndo,
   canRedo,
-  startDrawing,
-  draw,
-  stopDrawing,
+  zoomPercentage,
+  handleMouseDown,
+  handleMouseMove,
+  handleMouseUp,
+  handleWheel,
   clearCanvas,
   setTool,
   setPenSize,
   undo,
-  redo
+  redo,
+  zoomIn,
+  zoomOut,
+  resetZoom
 } = useWhiteboard(canvasRef)
+
+const isPanning = ref(false)
+const cursorStyle = computed(() => {
+  if (isPanning.value) return 'grabbing'
+  if (currentTool.value === 'eraser') return 'cell'
+  return 'crosshair'
+})
+
+const onMouseDown = (e: MouseEvent) => {
+  if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+    isPanning.value = true
+  }
+  handleMouseDown(e)
+}
+
+const onMouseUp = (e: MouseEvent) => {
+  isPanning.value = false
+  handleMouseUp()
+}
+
+const onMouseLeave = () => {
+  isPanning.value = false
+  handleMouseUp()
+}
 </script>
 
 <template>
@@ -42,6 +71,14 @@ const {
       @redo="redo"
     />
 
+    <!-- Zoom Controls -->
+    <ZoomControls
+      :zoom-percentage="zoomPercentage"
+      @zoom-in="zoomIn"
+      @zoom-out="zoomOut"
+      @reset-zoom="resetZoom"
+    />
+
     <!-- Color Picker -->
     <div class="fixed bottom-4 right-4 z-50">
       <ColorPicker v-model="penColor" />
@@ -50,12 +87,15 @@ const {
     <!-- Canvas Area -->
     <canvas
       ref="canvasRef"
-      class="cursor-crosshair w-full h-full"
+      class="w-full h-full"
+      :class="[`cursor-${cursorStyle}`]"
       :style="{ backgroundColor: canvasBackgroundColor }"
-      @mousedown="startDrawing"
-      @mousemove="draw"
-      @mouseup="stopDrawing"
-      @mouseleave="stopDrawing"
+      @mousedown="onMouseDown"
+      @mousemove="handleMouseMove"
+      @mouseup="onMouseUp"
+      @mouseleave="onMouseLeave"
+      @wheel="handleWheel"
+      @contextmenu.prevent
     />
   </div>
 </template>
